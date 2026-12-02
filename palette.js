@@ -1,4 +1,4 @@
-/* Palette v1.4
+/* Palette v1.4.1
  * 配合「Night Scroll」夜间版 /「Day Scroll」日间版主题使用：点输入栏左边的魔棒 → Palette
  * · 拖滑块、选颜色、打字，改动马上生效
  * · 设置存在酒馆服务器上，同一个酒馆账号的手机、电脑共用一份
@@ -12,7 +12,7 @@
     'use strict';
 
     const P = (window.parent && window.parent !== window) ? window.parent : window;
-    const VERSION = '1.4';
+    const VERSION = '1.4.1';
 
     // 同时开着两份 Palette（比如旧的整段代码版 + 新的自动更新版）时，只让先启动的那份工作
     const other = P.__nightScrollPalette;
@@ -183,6 +183,24 @@
 }`;
         return css;
     }
+    // 输入框跟着正文走：字体跟全局字体（包括别的脚本改的 body 字体），字号跟「正文字号」
+    const INPUT_CSS = `/* 输入框（Palette）：字体、字号跟着正文 */
+#send_textarea,
+#send_form:has(#send_textarea:placeholder-shown) #leftSendForm::after {
+    font-family: inherit;
+    font-size: var(--nf-text-size, 15px);
+}`;
+    // 头像气泡跟着楼层卡片的玻璃走：气泡是半透明的一层，卡片变透明、变色，它也跟着变
+    function bubbleBlock() {
+        const over = isDay() ? 'rgba(255, 255, 255, calc(.9 - .5 * var(--nf-liquid, 0)))' : 'rgba(255, 255, 255, .15)';
+        const blur = cur('cardGlass') === false ? '' : `
+    -webkit-backdrop-filter: blur(10px) saturate(var(--nf-g-sat, 1.2));
+    backdrop-filter: blur(10px) saturate(var(--nf-g-sat, 1.2));`;
+        return `/* 头像气泡（Palette）：跟着楼层卡片的玻璃走 */
+#chat .mes .mesAvatarWrapper::before {
+    background: var(--nf-g-sheen, none), linear-gradient(${over}, ${over}) !important;${blur}
+}`;
+    }
     const GROUPS = [
         ['glass', '质感 & 背景'],
         ['top', '顶栏'],
@@ -248,7 +266,7 @@
         { g: 'profile', id: 'ringGap', label: '外圈和头像之间留缝', hint: '关掉 = 外圈贴着头像，头像大一圈', v: '--nf-ring-gap', t: 'toggle', on: '1', off: '0', d: true,
           showIf: () => cur('ring') !== 'transparent' },
 
-        { g: 'text', id: 'textSize', label: '正文字号', v: '--nf-text-size', t: 'range', min: 12, max: 22, step: 0.5, unit: 'px', d: 15 },
+        { g: 'text', id: 'textSize', label: '正文字号', hint: '输入框的字也跟着变', v: '--nf-text-size', t: 'range', min: 12, max: 22, step: 0.5, unit: 'px', d: 15 },
         { g: 'text', id: 'thinkH', label: '思考框高度', v: '--nf-think-h', t: 'range', min: 120, max: 520, step: 10, unit: 'px', d: 220 },
         { g: 'text', id: 'placeholder', label: '输入框提示字', v: '--nf-placeholder', t: 'text', d: 'Message...' },
         { g: 'text', id: 'panelText', label: '设置页字号', hint: '顶栏点开的那些面板', v: '--nf-panel-text', t: 'range', min: 10, max: 16, step: 0.5, unit: 'px', d: 11.5 },
@@ -332,7 +350,7 @@
         let out = lines.length ? ':root {\n' + lines.join('\n') + '\n}' : '';
         // 旧版主题（1.3.4 及以前）正文颜色是写死的，这一行让它也能跟着「正文字色」走
         if ('bodyColor' in cb) out += `\n#chat .mes .mes_text {\n    color: var(--nf-body-color)${bang};\n}`;
-        if (scroll) out += (out ? '\n' : '') + ringBlock(cur('ring') === 'transparent' ? 0 : (cur('ringGap') ? 2 : 1));
+        if (scroll) out += (out ? '\n' : '') + ringBlock(cur('ring') === 'transparent' ? 0 : (cur('ringGap') ? 2 : 1)) + '\n' + INPUT_CSS + '\n' + bubbleBlock();
         return out;
     }
     function apply() {
