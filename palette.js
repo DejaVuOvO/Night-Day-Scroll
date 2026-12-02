@@ -1,4 +1,4 @@
-/* Palette v1.3
+/* Palette v1.4
  * 配合「Night Scroll」夜间版 /「Day Scroll」日间版主题使用：点输入栏左边的魔棒 → Palette
  * · 拖滑块、选颜色、打字，改动马上生效
  * · 设置存在酒馆服务器上，同一个酒馆账号的手机、电脑共用一份
@@ -12,7 +12,7 @@
     'use strict';
 
     const P = (window.parent && window.parent !== window) ? window.parent : window;
-    const VERSION = '1.3';
+    const VERSION = '1.4';
 
     // 同时开着两份 Palette（比如旧的整段代码版 + 新的自动更新版）时，只让先启动的那份工作
     const other = P.__nightScrollPalette;
@@ -69,7 +69,9 @@
         const dv = (d.v && typeof d.v === 'object') ? d.v : {};
         let dice = d.ice;
         if (!dice || typeof dice.cur !== 'number' || !dice.saved || typeof dice.saved !== 'object') dice = { cur: 0, saved: {} };
-        return { v, strip: o.strip !== false, ice, d: { v: dv, ice: dice }, t: +o.t || 0 };
+        // v1.4 起头像外圈也日夜各存一份；以前选过的外圈，日间版先沿用（只做这一次）
+        if (!o.r14 && ('ring' in v) && !('ring' in dv)) dv.ring = v.ring;
+        return { v, strip: o.strip !== false, ice, d: { v: dv, ice: dice }, t: +o.t || 0, r14: 1 };
     }
     function saveLocal() {
         try { P.localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 存不了就算了 */ }
@@ -136,8 +138,51 @@
         ['冰蓝', 'linear-gradient(135deg, #f4f8ff 0%, #bed2ff 50%, #5b6f9c 100%)'],
         ['晚霞', 'linear-gradient(45deg, #ffd27a 0%, #ff9a6b 50%, #ff6b8b 100%)'],
         ['纯白', '#f5f5f7'],
+        ['自选颜色', 'custom'],
         ['不要外圈', 'transparent'],
     ];
+    // 自选颜色：渐变和冰蓝、银灰同一个强度（左上几乎白、右下压暗）；关掉渐变 = 纯色
+    function mixHex(hex, to, t) {
+        const n = parseInt(hex.slice(1), 16);
+        return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+            .map(x => Math.round(x + (to - x) * t).toString(16).padStart(2, '0')).join('');
+    }
+    function ringCss(hex, grad) {
+        hex = /^#[0-9a-f]{6}$/i.test(String(hex)) ? String(hex).toLowerCase() : '#ff8fb1';
+        if (grad === false) return hex;
+        return `linear-gradient(135deg, ${mixHex(hex, 255, 0.85)} 0%, ${hex} 50%, ${mixHex(hex, 0, 0.5)} 100%)`;
+    }
+    /* 头像外圈改成画在头像外面一层（::after），圈和头像之间的缝是透明的，露出卡片本身的颜色
+       k：0 = 不要外圈（头像占满）· 1 = 外圈贴着头像 · 2 = 外圈 + 缝（缝和外圈一样宽） */
+    const RING_SPOTS = [
+        ['#chat .mes .mesAvatarWrapper .avatar', '3px'],
+        ['#avatar_div_div.avatar', '3px'],
+        ['#HotSwapWrapper .avatar', '2px'],
+        ['body:not(.charListGrid) #rm_print_characters_block .avatar', '2px'],
+        ['#user_avatar_block:not(.gridView) .avatar-container .avatar', '2px'],
+    ];
+    function ringBlock(k) {
+        const all = suffix => RING_SPOTS.map(s => s[0] + suffix).join(',\n');
+        let css = `/* 头像外圈（Palette）：缝是透明的 */\n${all('')} {\n    position: relative;\n    background: none !important;\n}\n`;
+        RING_SPOTS.forEach(([s, w]) => { css += `${s} {\n    --nf-rw: ${w};\n    padding: calc(${w} * ${k}) !important;\n}\n`; });
+        css += `${all(' img')},\n#avatar_load_preview {\n    border: 0 !important;\n}\n`;
+        css += k === 0 ? `${all('::after')} {\n    content: none;\n}` : `${all('::after')} {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: var(--nf-rw);
+    border-radius: 50%;
+    background: var(--nf-ring);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+}
+#user_avatar_block:not(.gridView) .avatar-container:not(.selected) .avatar::after {
+    background: rgba(var(--nf-ov, 255, 255, 255), .15);
+}`;
+        return css;
+    }
     const GROUPS = [
         ['glass', '质感 & 背景'],
         ['top', '顶栏'],
@@ -194,7 +239,14 @@
         { g: 'profile', id: 'lFollowers', label: 'token 数下面的字', v: '--nf-label-followers', t: 'text', d: '位粉丝' },
         { g: 'profile', id: 'lLayout', label: '这三行字放在数字', v: '--nf-label-layout', t: 'select', d: 'block', options: [['下面', 'block'], ['右边', 'inline']] },
         { g: 'profile', id: 'avatar', label: '头像大小', v: '--nf-avatar', t: 'range', min: 44, max: 96, step: 1, unit: 'px', d: 64 },
-        { g: 'profile', id: 'ring', label: '头像外圈', v: '--nf-ring', t: 'select', d: RINGS[0][1], options: RINGS },
+        { g: 'profile', id: 'ring', label: '头像外圈', v: '--nf-ring', t: 'select', d: RINGS[0][1], options: RINGS, m: 1,
+          css: x => x === 'custom' ? ringCss(cur('ringColor'), cur('ringGrad')) : String(x) },
+        { g: 'profile', id: 'ringColor', label: '外圈颜色', v: '--nf-ring-color', t: 'color', d: '#ff8fb1', m: 1,
+          showIf: () => cur('ring') === 'custom' },
+        { g: 'profile', id: 'ringGrad', label: '外圈渐变', hint: '关掉 = 纯色', v: '--nf-ring-grad', t: 'toggle', on: '1', off: '0', d: true, m: 1,
+          showIf: () => cur('ring') === 'custom' },
+        { g: 'profile', id: 'ringGap', label: '外圈和头像之间留缝', hint: '关掉 = 外圈贴着头像，头像大一圈', v: '--nf-ring-gap', t: 'toggle', on: '1', off: '0', d: true,
+          showIf: () => cur('ring') !== 'transparent' },
 
         { g: 'text', id: 'textSize', label: '正文字号', v: '--nf-text-size', t: 'range', min: 12, max: 22, step: 0.5, unit: 'px', d: 15 },
         { g: 'text', id: 'thinkH', label: '思考框高度', v: '--nf-think-h', t: 'range', min: 120, max: 520, step: 10, unit: 'px', d: 220 },
@@ -213,6 +265,9 @@
     }
     let mode = detectMode();
     const isDay = () => mode === 'day';
+    // 现在用的是不是 Night / Day Scroll（各个版本都有 --nf-text，Palette 自己不写它）；换成别的主题时不动它的头像
+    const isScroll = () => !!P.getComputedStyle(D.documentElement).getPropertyValue('--nf-text').trim();
+    let scroll = isScroll();
     const ctl = id => C.find(x => x.id === id);
     // 带 m 的项目（颜色、引用样式、背景浓度）日间 / 夜间各存一份；其余两边共用
     const bag = c => (c && c.m && isDay()) ? state.d.v : state.v;
@@ -268,15 +323,16 @@
             const b = bag(c);
             if (!(c.id in b)) continue;
             if (c.t === 'raw' && !String(b[c.id]).trim()) continue;
+            if (c.showIf && !c.showIf()) continue; // 没用上的项目（比如没选「自选颜色」时的外圈颜色）不写出来
             lines.push(`    ${c.v}: ${cssValue(c, b[c.id])}${bang};`);
         }
         const cb = isDay() ? state.d.v : state.v;
         const acc = cb.accent || cb.qColor;
         if (acc) lines.push(`    --nf-on-accent: ${luminance(acc) > 0.4 ? '#10131a' : '#ffffff'}${bang};`);
-        if (!lines.length) return '';
-        let out = ':root {\n' + lines.join('\n') + '\n}';
+        let out = lines.length ? ':root {\n' + lines.join('\n') + '\n}' : '';
         // 旧版主题（1.3.4 及以前）正文颜色是写死的，这一行让它也能跟着「正文字色」走
         if ('bodyColor' in cb) out += `\n#chat .mes .mes_text {\n    color: var(--nf-body-color)${bang};\n}`;
+        if (scroll) out += (out ? '\n' : '') + ringBlock(cur('ring') === 'transparent' ? 0 : (cur('ringGap') ? 2 : 1));
         return out;
     }
     function apply() {
@@ -343,6 +399,7 @@
 #${ID.sheet} details.nf-sec>summary::after{content:'';width:7px;height:7px;border-right:1.6px solid var(--ps-fg2);border-bottom:1.6px solid var(--ps-fg2);transform:rotate(45deg);margin:-3px 4px 0}
 #${ID.sheet} details.nf-sec[open]>summary::after{transform:rotate(-135deg);margin-top:3px}
 #${ID.sheet} .nf-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 12px;border-top:1px solid var(--ps-line2)}
+#${ID.sheet} .nf-row[hidden]{display:none}
 #${ID.sheet} .nf-l{flex:1 1 auto;min-width:0}
 #${ID.sheet} .nf-l small{display:block;color:var(--ps-fg3);font-size:11px;line-height:1.3}
 #${ID.sheet} .nf-val{color:var(--ps-fg2);font-weight:400;margin-left:6px;font-variant-numeric:tabular-nums}
@@ -398,6 +455,14 @@
             default:
                 return `<div class="nf-l">${esc(labelOf(c))}${hint}</div>${reset}<div class="nf-wide"><input type="text" value="${esc(x)}" placeholder="${c.t === 'raw' ? '默认' : '空着 = 不显示'}"></div>`;
         }
+    }
+    // 只在需要时出现的项目（外圈颜色：头像外圈选了「自选颜色」才出现）
+    function syncVis() {
+        if (!sheet) return;
+        sheet.querySelectorAll('.nf-row[data-id]').forEach(row => {
+            const c = ctl(row.dataset.id);
+            if (c && c.showIf) row.hidden = !c.showIf();
+        });
     }
     function syncRow(row, c) {
         row.classList.toggle('nf-changed', c.id in bag(c));
@@ -698,6 +763,7 @@
                     else bag(c)[c.id] = val;
                     if (isIce) rememberIce();
                     syncRow(row, c);
+                    syncVis();
                     changed();
                 });
                 if (c.t === 'color') inp.addEventListener('input', () => {
@@ -710,9 +776,11 @@
                     delete bag(c)[c.id];
                     if (isIce) rememberIce();
                     setControl(row, c);
+                    syncVis();
                     changed();
                 });
                 syncRow(row, c);
+                if (c.showIf) row.hidden = !c.showIf();
                 sec.appendChild(row);
             }
             body.appendChild(sec);
@@ -806,6 +874,7 @@
             const c = C.find(x => x.id === row.dataset.id);
             if (c) setControl(row, c);
         });
+        syncVis();
     }
     function refreshSheet() {
         if (!sheet) return;
@@ -816,8 +885,12 @@
     }
     function openSheet() {
         const m = detectMode();
-        if (m !== mode) { mode = m; apply(); }
+        const s = isScroll();
+        const changedTheme = m !== mode || s !== scroll;
+        mode = m;
+        scroll = s;
         readBase();
+        if (changedTheme) apply();
         if (sheet) { sheet.remove(); sheet = null; }
         buildSheet().classList.add('nf-open');
         syncNow(false);
@@ -840,6 +913,7 @@
     }
 
     /* ---------------- 启动 & 收尾 ---------------- */
+    readBase(); // 先认一下主题本身的值（头像外圈要用）
     apply();
     let tries = 0;
     const boot = P.setInterval(() => {
@@ -857,10 +931,14 @@
         modeTimer = 0;
         if (!D.getElementById(ID.vars)) apply(); // 被别的脚本顺手删掉了就补回来
         const m = detectMode();
-        if (m === mode) return;
+        const s = isScroll();
+        if (m === mode && s === scroll) return;
+        const modeChanged = m !== mode;
         mode = m;
+        scroll = s;
+        readBase();
         apply();
-        if (sheet) {
+        if (modeChanged && sheet) {
             const wasOpen = sheet.classList.contains('nf-open');
             sheet.remove();
             sheet = null;
