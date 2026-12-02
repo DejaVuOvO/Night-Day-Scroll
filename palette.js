@@ -1,4 +1,4 @@
-/* Palette v1.4.1
+/* Palette v1.4.2
  * 配合「Night Scroll」夜间版 /「Day Scroll」日间版主题使用：点输入栏左边的魔棒 → Palette
  * · 拖滑块、选颜色、打字，改动马上生效
  * · 设置存在酒馆服务器上，同一个酒馆账号的手机、电脑共用一份
@@ -12,7 +12,7 @@
     'use strict';
 
     const P = (window.parent && window.parent !== window) ? window.parent : window;
-    const VERSION = '1.4.1';
+    const VERSION = '1.4.2';
 
     // 同时开着两份 Palette（比如旧的整段代码版 + 新的自动更新版）时，只让先启动的那份工作
     const other = P.__nightScrollPalette;
@@ -189,6 +189,11 @@
 #send_form:has(#send_textarea:placeholder-shown) #leftSendForm::after {
     font-family: inherit;
     font-size: var(--nf-text-size, 15px);
+}
+/* 小把手、头像气泡（Palette）：开头、中间的空格原样留着（颜文字才对得齐） */
+#top-bar::before,
+#chat .mes .mesAvatarWrapper::before {
+    white-space: pre;
 }`;
     // 头像气泡跟着楼层卡片的玻璃走：气泡是半透明的一层，卡片变透明、变色，它也跟着变
     function bubbleBlock() {
